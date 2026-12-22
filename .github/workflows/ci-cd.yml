@@ -63,13 +63,13 @@ jobs:
 
       - name: Smoke Test Deployed Cluster
         run: |
-          curl -fsS --connect-timeout 3 --max-time 5 --retry 15 --retry-delay 3 --retry-all-errors http://localhost:8080/api/tickets/health
+          curl -4 -fsS --connect-timeout 3 --max-time 5 --retry 15 --retry-delay 3 --retry-all-errors http://127.0.0.1:8080/api/tickets/health
           echo ""
-          curl -fsS --connect-timeout 3 --max-time 5 --retry 10 --retry-delay 2 --retry-all-errors http://localhost:8080/api/schedule/routes
+          curl -4 -fsS --connect-timeout 3 --max-time 5 --retry 10 --retry-delay 2 --retry-all-errors http://127.0.0.1:8080/api/schedule/routes
           echo ""
-          curl -fsS --connect-timeout 3 --max-time 5 --retry 5 --retry-delay 2 --retry-all-errors http://localhost:8080/api/tickets/openapi.json > /dev/null
+          curl -4 -fsS --connect-timeout 3 --max-time 5 --retry 5 --retry-delay 2 --retry-all-errors http://127.0.0.1:8080/api/tickets/openapi.json > /dev/null
           echo "Swagger OpenAPI OK"
-          curl -fsS --connect-timeout 3 --max-time 10 --retry 10 --retry-delay 3 --retry-all-errors -X POST http://localhost:8080/api/tickets/buy \
+          curl -4 -fsS --connect-timeout 3 --max-time 10 --retry 10 --retry-delay 3 --retry-all-errors -X POST http://127.0.0.1:8080/api/tickets/buy \
             -H "Content-Type: application/json" \
             -d '{"user_phone":"+79991234567","route_number":"М1","transport_type":"Автобус","price":55}'
           echo ""
@@ -79,3 +79,5 @@ jobs:
         run: |
           docker service ls
           docker service ps --no-trunc transport_api-gateway transport_ticket-service transport_schedule-service transport_postgres-db
+          docker service logs --tail 30 transport_api-gateway || true
+          docker service logs --tail 30 transport_ticket-service || true
