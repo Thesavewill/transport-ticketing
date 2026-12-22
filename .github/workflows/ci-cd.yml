@@ -14,24 +14,30 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Set up Python 3.11
+      - name: Set up Python 3.14
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.14"
           cache: 'pip'
+          cache-dependency-path: '**/requirements.txt'
 
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r ticket_service/requirements.txt
 
-      - name: Run Pytest
+      - name: Run Ticket Service Tests
         run: |
           cd ticket_service
           pytest test_api.py -v
 
+      - name: Run Schedule Service Tests
+        run: |
+          cd schedule_service
+          pytest test_api.py -v
+
   build-and-deploy:
-    name: Build Images & Simulate Deploy (CD)
+    name: Build Images & Deploy to Docker Swarm (CD)
     needs: test
     runs-on: ubuntu-latest
     steps:
@@ -41,16 +47,27 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Build Ticket Service Image
+      - name: Build Microservice Images
         run: |
-          docker build -t transport-ticketing/ticket-service:latest ./ticket_service
+          docker build -t ticket-service:latest ./ticket_service
+          docker build -t schedule-service:latest ./schedule_service
 
-      - name: Build Schedule Service Image
+      - name: Deploy Stack to Docker Swarm
         run: |
-          docker build -t transport-ticketing/schedule-service:latest ./schedule_service
+          docker swarm init --advertise-addr 127.0.0.1
+          docker stack deploy --resolve-image never -c docker-stack.yaml transport
+          sleep 15
+          docker service ls
 
-      - name: Deploy to Docker Swarm (Simulation)
+      - name: Smoke Test Deployed Cluster
         run: |
-          echo "В реальном проекте здесь выполняется подключение по SSH к серверу"
-          echo "и команда: docker stack deploy -c docker-stack.yaml transport"
-          echo "Деплой успешно завершен!"
+          curl -fsS --retry 15 --retry-delay 3 --retry-all-errors http://localhost:8080/api/tickets/health
+          echo ""
+          curl -fsS --retry 10 --retry-delay 2 --retry-all-errors http://localhost:8080/api/schedule/routes
+          echo ""
+          curl -fsS --retry 5 --retry-delay 2 --retry-all-errors http://localhost:8080/api/tickets/openapi.json > /dev/null
+          echo "Swagger OpenAPI OK"
+          curl -fsS --retry 10 --retry-delay 3 --retry-all-errors -X POST http://localhost:8080/api/tickets/buy \
+            -H "Content-Type: application/json" \
+            -d '{"user_phone":"+79991234567","route_number":"М1","transport_type":"Автобус","price":55}'
+          echo ""

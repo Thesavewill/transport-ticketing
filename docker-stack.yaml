@@ -72,8 +72,6 @@ services:
 
   rabbitmq:
     image: rabbitmq:3-management-alpine
-    ports:
-      - "15672:15672"
     networks:
       - backend-net
     deploy:
