@@ -40,6 +40,7 @@ jobs:
     name: Build Images & Deploy to Docker Swarm (CD)
     needs: test
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -49,25 +50,32 @@ jobs:
 
       - name: Build Microservice Images
         run: |
-          docker build -t ticket-service:latest ./ticket_service
-          docker build -t schedule-service:latest ./schedule_service
+          docker buildx build --load -t ticket-service:latest ./ticket_service
+          docker buildx build --load -t schedule-service:latest ./schedule_service
 
       - name: Deploy Stack to Docker Swarm
         run: |
-          docker swarm init --advertise-addr 127.0.0.1
+          SWARM_IP=$(hostname -I | awk '{print $1}')
+          docker swarm init --advertise-addr "$SWARM_IP"
           docker stack deploy --resolve-image never -c docker-stack.yaml transport
-          sleep 15
+          sleep 20
           docker service ls
 
       - name: Smoke Test Deployed Cluster
         run: |
-          curl -fsS --retry 15 --retry-delay 3 --retry-all-errors http://localhost:8080/api/tickets/health
+          curl -fsS --connect-timeout 3 --max-time 5 --retry 15 --retry-delay 3 --retry-all-errors http://localhost:8080/api/tickets/health
           echo ""
-          curl -fsS --retry 10 --retry-delay 2 --retry-all-errors http://localhost:8080/api/schedule/routes
+          curl -fsS --connect-timeout 3 --max-time 5 --retry 10 --retry-delay 2 --retry-all-errors http://localhost:8080/api/schedule/routes
           echo ""
-          curl -fsS --retry 5 --retry-delay 2 --retry-all-errors http://localhost:8080/api/tickets/openapi.json > /dev/null
+          curl -fsS --connect-timeout 3 --max-time 5 --retry 5 --retry-delay 2 --retry-all-errors http://localhost:8080/api/tickets/openapi.json > /dev/null
           echo "Swagger OpenAPI OK"
-          curl -fsS --retry 10 --retry-delay 3 --retry-all-errors -X POST http://localhost:8080/api/tickets/buy \
+          curl -fsS --connect-timeout 3 --max-time 10 --retry 10 --retry-delay 3 --retry-all-errors -X POST http://localhost:8080/api/tickets/buy \
             -H "Content-Type: application/json" \
             -d '{"user_phone":"+79991234567","route_number":"М1","transport_type":"Автобус","price":55}'
           echo ""
+
+      - name: Show Swarm Diagnostics on Failure
+        if: failure()
+        run: |
+          docker service ls
+          docker service ps --no-trunc transport_api-gateway transport_ticket-service transport_schedule-service transport_postgres-db
