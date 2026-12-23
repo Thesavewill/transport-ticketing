@@ -1,18 +1,20 @@
 services:
   api-gateway:
     image: nginx:1.25-alpine
+    container_name: api-gateway
     ports:
       - "8080:80"
     volumes:
       - ./gateway/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - ticket-service
+      - schedule-service
     networks:
       - frontend-net
-    deploy:
-      replicas: 2
-      restart_policy:
-        condition: on-failure
+    restart: always
 
   ticket-service:
+    build: ./ticket_service
     image: ticket-service:latest
     environment:
       - DB_HOST=postgres-db
@@ -21,35 +23,30 @@ services:
       - DB_PASS=postgres
       - REDIS_HOST=redis-cache
       - RABBIT_HOST=rabbitmq
+    depends_on:
+      - postgres-db
+      - redis-cache
+      - rabbitmq
     networks:
       - frontend-net
       - backend-net
-    deploy:
-      replicas: 3
-      update_config:
-        parallelism: 1
-        delay: 5s
-      resources:
-        limits:
-          cpus: "0.50"
-          memory: 256M
+    restart: always
 
   schedule-service:
+    build: ./schedule_service
     image: schedule-service:latest
     environment:
       - REDIS_HOST=redis-cache
+    depends_on:
+      - redis-cache
     networks:
       - frontend-net
       - backend-net
-    deploy:
-      replicas: 2
-      resources:
-        limits:
-          cpus: "0.25"
-          memory: 128M
+    restart: always
 
   postgres-db:
     image: postgres:15-alpine
+    container_name: postgres-db
     environment:
       - POSTGRES_DB=tickets_db
       - POSTGRES_USER=postgres
@@ -58,31 +55,27 @@ services:
       - pgdata:/var/lib/postgresql/data
     networks:
       - backend-net
-    deploy:
-      replicas: 1
-      placement:
-        constraints: [node.role == manager]
+    restart: always
 
   redis-cache:
     image: redis:7-alpine
+    container_name: redis-cache
     networks:
       - backend-net
-    deploy:
-      replicas: 1
+    restart: always
 
   rabbitmq:
     image: rabbitmq:3-management-alpine
+    container_name: rabbitmq
     networks:
       - backend-net
-    deploy:
-      replicas: 1
+    restart: always
 
 networks:
   frontend-net:
-    driver: overlay
+    driver: bridge
   backend-net:
-    driver: overlay
-    internal: true
+    driver: bridge
 
 volumes:
   pgdata:
